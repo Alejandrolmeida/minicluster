@@ -32,3 +32,6 @@ wpa_supplicant-*.conf
 
 # OS specific
 Thumbs.db
+
+# Local OpenObserve credentials
+/infra/observability/openobserve/.env

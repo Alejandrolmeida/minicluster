@@ -1,0 +1,25 @@
+services:
+  openobserve:
+    image: public.ecr.aws/zinclabs/openobserve:latest
+    container_name: openobserve
+    restart: unless-stopped
+    ports:
+      # Only expose ingestion/UI on the cluster LAN, not all host interfaces.
+      - "192.168.50.1:5080:5080"
+    volumes:
+      - ./data:/data
+    env_file:
+      - .env
+    environment:
+      ZO_DATA_DIR: /data
+      ZO_MEMORY_CACHE_ENABLED: "false"
+      ZO_DISK_CACHE_ENABLED: "false"
+      ZO_MAX_FILE_SIZE_IN_MEMORY: "128"
+      # Bound aggregate in-memory buffering below the container memory limit.
+      ZO_MEM_TABLE_MAX_SIZE: "256"
+      ZO_COMPACT_DATA_RETENTION_DAYS: "30"
+      ZO_COMPACT_FAST_MODE: "false"
+      RUST_LOG: warn
+    mem_limit: 1536m
+    cpus: 1.0
+    pids_limit: 256
