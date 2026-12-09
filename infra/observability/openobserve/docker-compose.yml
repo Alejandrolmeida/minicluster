@@ -1,0 +1,27 @@
+services:
+  openobserve:
+    # Pin the tested ARM64 image so a restart cannot silently upgrade OpenObserve.
+    image: public.ecr.aws/zinclabs/openobserve@sha256:896361d533cac56ef346d940b1ddd6664e04d5f9606bd80b4a2e28069a33020e
+    container_name: openobserve
+    restart: unless-stopped
+    ports:
+      # Only expose ingestion/UI on the cluster LAN, not all host interfaces.
+      - "192.168.50.1:5080:5080"
+    volumes:
+      - ./data:/data
+    env_file:
+      - .env
+    environment:
+      ZO_DATA_DIR: /data
+      ZO_MEMORY_CACHE_ENABLED: "false"
+      ZO_DISK_CACHE_ENABLED: "false"
+      ZO_MAX_FILE_SIZE_IN_MEMORY: "64"
+      # Bound ingestion buffers for this low-volume, six-node cluster.
+      ZO_MEM_TABLE_MAX_SIZE: "128"
+      ZO_MEMORY_QUEUE_MAX_SIZE_MB: "32"
+      ZO_COMPACT_DATA_RETENTION_DAYS: "30"
+      ZO_COMPACT_FAST_MODE: "false"
+      RUST_LOG: warn
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 256
