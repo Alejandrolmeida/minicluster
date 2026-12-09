@@ -14,12 +14,13 @@ services:
       ZO_DATA_DIR: /data
       ZO_MEMORY_CACHE_ENABLED: "false"
       ZO_DISK_CACHE_ENABLED: "false"
-      ZO_MAX_FILE_SIZE_IN_MEMORY: "128"
-      # Bound aggregate in-memory buffering below the container memory limit.
-      ZO_MEM_TABLE_MAX_SIZE: "256"
+      ZO_MAX_FILE_SIZE_IN_MEMORY: "64"
+      # Bound ingestion buffers for this low-volume, six-node cluster.
+      ZO_MEM_TABLE_MAX_SIZE: "128"
+      ZO_MEMORY_QUEUE_MAX_SIZE_MB: "32"
       ZO_COMPACT_DATA_RETENTION_DAYS: "30"
       ZO_COMPACT_FAST_MODE: "false"
       RUST_LOG: warn
-    mem_limit: 1536m
+    mem_limit: 1g
     cpus: 1.0
     pids_limit: 256

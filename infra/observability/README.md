@@ -9,9 +9,9 @@
 
 ## Límites y almacenamiento
 
-Compose declara `mem_limit: 1536m`, `cpus: 1.0` y `pids_limit: 256`. Docker aplica el tope de memoria solo si el kernel expone el controlador `memory` de cgroups; comprobar el valor efectivo con `docker inspect` antes de dejar el servicio activo. Esto limita el contenedor cuando está soportado, pero no constituye una garantía absoluta de que el host nunca tenga presión de memoria/CPU: el kernel y los demás servicios comparten el equipo.
+Compose declara `mem_limit: 1g`, `cpus: 1.0` y `pids_limit: 256`. Docker aplica el tope de memoria solo si el kernel expone el controlador `memory` de cgroups; comprobar el valor efectivo con `docker inspect` antes de dejar el servicio activo. Esto limita el contenedor cuando está soportado, pero no constituye una garantía absoluta de que el host nunca tenga presión de memoria/CPU: el kernel y los demás servicios comparten el equipo.
 
-Se desactivan las cachés de memoria y disco, se limita cada memtable a 128 MB y el total a 256 MB, y se desactiva el modo rápido de compactación. La retención de 30 días es una política de borrado, no una cuota dura del volumen: el consumo real depende del caudal de logs y del ciclo de compactación. Mantener el directorio `data` en el SSD evita escribir en la microSD; vigilar el espacio disponible.
+Se desactivan las cachés de memoria y disco, se limita cada memtable a 64 MB y el total a 128 MB, se reduce la cola en memoria a 32 MB y se desactiva el modo rápido de compactación. La retención de 30 días es una política de borrado, no una cuota dura del volumen: el consumo real depende del caudal de logs y del ciclo de compactación. Mantener el directorio `data` en el SSD evita escribir en la microSD; vigilar el espacio disponible.
 
 ## Preparar el servidor en rpi-05
 
@@ -35,7 +35,7 @@ Inventario validado por SSH: `rpi-02` usa Raspberry Pi OS/Raspbian 12, ARMv7, mi
 
 ## Estado del primer arranque
 
-La Pi 5 no expone el controlador de memoria de cgroups (`/proc/cgroups` marca `memory` como deshabilitado). Docker descartó `mem_limit` (`HostConfig.Memory=0`), por lo que OpenObserve se dejó detenido. Antes de reintentarlo hay que habilitar el controlador al arranque y reiniciar la Pi 5; como también es el gateway/DHCP/DNS, esto corta temporalmente la conectividad del clúster. La contraseña inicial está guardada únicamente en `/home/alejandrolmeida/openobserve/.env` con permisos `0600`; el contenedor está parado y no recibe datos.
+El primer arranque detectó `memory` deshabilitado y Docker descartó el límite; OpenObserve se detuvo. Con autorización, se respaldó `/boot/firmware/cmdline.txt`, se habilitó el controlador de memoria y se reinició rpi-05. Ahora `docker inspect` confirma `HostConfig.Memory=1073741824` (1 GiB), `/healthz` responde HTTP 200 y el gateway/DHCP/DNS continúa activo. La primera muestra fue de unos 353 MiB y 0,14% CPU, sin reinicios; se mantiene observación de estabilidad. La contraseña está en `/home/alejandrolmeida/openobserve/.env` con permisos `0600`. Aún no hay agentes enviando datos.
 
 En cada nodo compatible:
 
@@ -52,7 +52,7 @@ El agente no puede leer los logs Docker de forma fiable si estos no usan `json-f
 
 - En cada nodo, revisar el estado del servicio y que no haya reintentos de salida ni errores de autenticación.
 - En OpenObserve, confirmar la llegada de registros recientes en `cluster_logs` y `cluster_metrics` y comprobar que los campos identifican hostname, origen y hora.
-- En el Pi 5, observar `docker stats` y `free -h` durante ingesta real, además de `df -h` sobre el SSD. El límite de 1.5 GiB evita que el contenedor crezca sin límite, pero no predice su rendimiento ni garantiza una cifra fija de RAM en reposo.
+- En el Pi 5, observar `docker stats` y `free -h` durante ingesta real, además de `df -h` sobre el SSD. El límite de 1 GiB es un techo, no consumo esperado ni memoria reservada; las búsquedas pesadas pueden acercar el proceso al tope y hacer que el kernel termine el contenedor.
 
 ## Fuentes oficiales
 
