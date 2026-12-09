@@ -2,11 +2,13 @@
 
 ## Arquitectura desplegada
 
-- OpenObserve corre en `rpi-05` (`192.168.50.1`) con los datos en el SSD y escucha en `192.168.50.1:5080`; no se publica en otras interfaces.
-- El contenedor declara un máximo de memoria de 1 GiB, 1 CPU y 256 procesos. El máximo es un techo, no memoria reservada. Tras unos 50 minutos de uso continuo ha oscilado entre 445 y 463 MiB y 0,1–0,5% de CPU; `/healthz` responde HTTP 200 y los servicios del gateway y Home Assistant siguen activos.
-- Fluent Bit 5.1.5 recoge el journal y, donde corresponde, los logs JSON de Docker. Envía logs a `cluster_logs` y muestras CPU/RAM cada 30 segundos a `cluster_metrics`, etiquetadas con el nombre del nodo. `fluent-bit.conf` es la configuración base para journal y métricas; `fluent-bit.jetson.conf` añade los logs JSON de Docker.
+- OpenObserve corre en `rpi-05` (`192.168.50.1`) con los datos en el SSD y escucha en `192.168.50.1:5080`; no se publica en otras interfaces. La imagen ARM64 queda fijada por digest para evitar actualizaciones inesperadas.
+- El contenedor declara un máximo de memoria de 1 GiB, 1 CPU y 256 procesos. El máximo es un techo, no memoria reservada. Tras más de dos horas de uso continuo se observan aproximadamente 487 MiB y 0,4% de CPU; `/healthz` responde HTTP 200 y DNS, firewall del gateway y Home Assistant continúan activos.
+- Fluent Bit 5.1.5 recoge el journal y, donde corresponde, logs JSON de Docker permitidos. Envía logs a `cluster_logs` y muestras CPU/RAM cada 30 segundos a `cluster_metrics`, etiquetadas con el nombre del nodo. `fluent-bit.conf` es la configuración base para journal y métricas; `fluent-bit.jetson.conf` es una plantilla con allowlist para logs Docker.
 - En `rpi-02` y `rpi-03` el agente corre como servicio nativo. En las Jetson corre en el contenedor oficial de Fluent Bit: Ubuntu 18.04 no tiene paquetes oficiales actuales, y el contenedor permite leer los logs con montajes de solo lectura y reiniciarse con Docker sin requerir cambios de red ni elevación de privilegios en el host.
 - No se instala agente en `rpi-05` durante esta fase para reducir trabajo adicional en el gateway. Los cinco nodos secundarios (`rpi-02`, `rpi-03`, `jetson-01/02/03`) ya aparecen en ambos streams.
+- El dashboard `MiniCluster · Estado operativo` está guardado en OpenObserve (ID `7536547316010844160`) y muestra eventos por nodo, CPU media, uso de memoria, prioridad alta y hora de la última muestra por nodo.
+- Hay seis alertas activas en OpenObserve: una por nodo cuando faltan muestras durante tres minutos y otra para eventos systemd de prioridad 0–3. Las seis se han evaluado como normales mientras los cinco nodos reportan y no hay eventos críticos. El estado se consulta en OpenObserve; no se ha configurado correo, Telegram, Discord ni otro destino externo.
 
 ## Topes y almacenamiento
 
@@ -14,7 +16,7 @@ OpenObserve usa `mem_limit: 1g`, `cpus: 1.0` y `pids_limit: 256`. El kernel debe
 
 Se desactivaron las cachés de memoria y disco, las memtables están limitadas a 64 MiB cada una y 128 MiB en total, la cola a 32 MiB y la retención a 30 días. La retención es una política de borrado, no una cuota dura de disco; se debe vigilar el espacio del SSD.
 
-Cada contenedor de Fluent Bit en Jetson tiene topes efectivos de 128 MiB, 0,25 CPU y 64 procesos. La medición actual oscila entre 20 y 35 MiB. Los registros del host se montan en solo lectura; el contenedor no usa `--privileged`, pierde todas las capacidades y tiene raíz de solo lectura. El pequeño directorio de estado persistente es propiedad del usuario y del grupo `docker` para permitir que el agente guarde cursores y cola.
+Cada contenedor de Fluent Bit en Jetson tiene topes efectivos de 128 MiB, 0,25 CPU y 64 procesos. La medición actual oscila entre 30 y 40 MiB y menos de 0,4% de CPU. Los registros del host se montan en solo lectura; el contenedor no usa `--privileged`, pierde todas las capacidades y tiene raíz de solo lectura. El pequeño directorio de estado persistente es propiedad del usuario y del grupo `docker` para permitir que el agente guarde cursores y cola.
 
 ## Instalación y configuración en el servidor
 
@@ -41,7 +43,7 @@ Raspbian Trixie/ARMv7 todavía no tiene paquete en el repositorio oficial de Flu
 
 Se usa la imagen oficial multi-arquitectura `fluent/fluent-bit:5.1.5`, fijada al digest `sha256:25435e66b8da34975a615979e1297163f93690011d4d1900b6fa542e84ffb35f`. El script `fluent-bit/run-jetson-container.sh` instala el contenedor con límites de recursos, reinicio `unless-stopped` y los montajes de logs en solo lectura.
 
-Antes de ejecutar el script en un nodo, copiar `fluent-bit.jetson.conf` como `~/.config/fluent-bit/fluent-bit.conf`, junto con el `parsers.conf` de Fluent Bit 5.1.5 en `~/.config/fluent-bit/`. Crear `cluster.env` con estas dos variables:
+Copiar `fluent-bit.jetson.conf` a `~/.config/fluent-bit/fluent-bit.jetson.conf`, junto con `parsers.conf` de Fluent Bit 5.1.5 y `run-jetson-container.sh` en `~/.config/fluent-bit/`. Crear `cluster.env` con estas dos variables y ejecutar el script:
 
 ```dotenv
 NODE_NAME=jetson-01
@@ -50,7 +52,11 @@ OPENOBSERVE_BASIC_AUTH=<Base64 de correo:token-de-ingesta>
 
 Cambiar `NODE_NAME` por el nombre del nodo. Restringir `cluster.env` a modo `0600`. El Base64 no cifra el token. La credencial actual se guarda localmente y nunca debe copiarse a Git, incidencias o capturas.
 
+El script construye `fluent-bit.runtime.conf` con una allowlist de los contenedores Cloudflared y Redis actualmente presentes y luego arranca Fluent Bit. No añade rutas genéricas de `/var/lib/docker/containers/*`.
+
 El usuario de Jetson pertenece al grupo `docker`, que tiene privilegios equivalentes a root. El contenedor solo monta los directorios de logs como lectura y solo escribe su estado bajo `~/.local/share/fluent-bit`.
+
+El script `fluent-bit/run-jetson-container.sh` genera una configuración efectiva al arrancar y solo permite los logs Docker de los contenedores de infraestructura Cloudflared y Redis. Los contenedores del MCP jurídico y del trabajador Codex quedan fuera: sus logs pueden incluir hechos de expedientes, extractos documentales, prompts o credenciales. Los contenedores nuevos quedan excluidos por defecto; añade únicamente los nombres de servicios que hayas revisado como seguros a la lista permitida del script. Al recrear Cloudflared o Redis, vuelve a ejecutar el script para registrar los nuevos IDs.
 
 ### Nombres y autenticación
 
@@ -59,9 +65,13 @@ En RPi 2 y 3, `NODE_NAME` y `OPENOBSERVE_BASIC_AUTH` se guardan en `/etc/default
 ## Comprobaciones y operación
 
 - En OpenObserve, consultar `cluster_logs` y `cluster_metrics` en una ventana reciente y confirmar los nombres `rpi-02`, `rpi-03`, `jetson-01`, `jetson-02` y `jetson-03`.
+- Abrir el dashboard `MiniCluster · Estado operativo` y comprobar que las cinco tablas muestran filas recientes.
+- Revisar **Alerts** para comprobar el estado de las reglas `cluster_node_missing_*` y `cluster_system_critical_logs`. Los nodos actualmente presentes no deben generar alertas de ausencia.
 - En Pi 2 y Pi 3: `systemctl status fluent-bit`, `journalctl -u fluent-bit` y `systemctl is-enabled fluent-bit`.
-- En Jetson: `docker inspect fluent-bit`, `docker stats fluent-bit` y `docker logs fluent-bit`. El reinicio automático está configurado como `unless-stopped`.
+- En Jetson: `docker inspect fluent-bit`, `docker stats fluent-bit` y `docker logs fluent-bit`. Verificar que `~/.config/fluent-bit/fluent-bit.runtime.conf` contiene únicamente los IDs permitidos de Cloudflared/Redis y nunca rutas genéricas para todo Docker. El reinicio automático está configurado como `unless-stopped`.
 - El servidor central se mantiene bajo observación: revisar `docker stats openobserve`, `free -h`, `df -h` y `/healthz`. Las búsquedas pesadas pueden acercar el proceso al tope de 1 GiB y hacer que el kernel termine el contenedor.
+
+La retención de OpenObserve es de 30 días. No equivale a una cuota máxima de disco; revisar el espacio del SSD en `rpi-05`. La recogida permanece en la LAN y no depende de servicios cloud.
 
 ## Fuentes oficiales
 
